@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>SoulMetrics AI - Analyse Abjad & Mystique</title>
+    <!-- [ANDROID] Cairo & Amiri ne sont pas des polices système Android → import Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Amiri&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            /* [ANDROID] Supprime le flash gris au toucher sur Chrome Android */
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Cairo', 'Amiri', 'Segoe UI', system-ui, sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #f1f5f9;
+            /* [ANDROID] 100vh inclut la barre du navigateur sur Android Chrome
+               et provoque un débordement. dvh (dynamic viewport height) corrige ça.
+               100vh reste en fallback pour les anciens navigateurs. */
+            min-height: 100vh;
+            min-height: 100dvh;
+            padding: 1.5rem;
+            /* [ANDROID] Empêche le geste "pull-to-refresh" d'interférer */
+            overscroll-behavior-y: none;
+            /* [ANDROID] Meilleur rendu du texte */
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            /* [ANDROID] Fallback solide pour les Android < Chrome 76 sans backdrop-filter */
+            background: rgba(22, 33, 52, 0.97);
+            border-radius: 2rem;
+            padding: 2rem;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        /* [ANDROID] backdrop-filter activé seulement si le navigateur le supporte */
+        @supports (backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px)) {
+            .container {
+                background: rgba(30, 41, 59, 0.7);
+                -webkit-backdrop-filter: blur(10px);
+                backdrop-filter: blur(10px);
+            }
+        }
+
+        h1 {
+            font-size: 2rem;
+            text-align: center;
+            background: linear-gradient(135deg, #c084fc, #60a5fa);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            margin-bottom: 0.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #94a3b8;
+            margin-bottom: 2rem;
+            font-size: 0.9rem;
+        }
+
+        .form-group {
+            margin-bottom: 1.5rem;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 600;
+            color: #cbd5e1;
+            font-size: 0.9rem;
+            cursor: pointer; /* [AMÉLIORATION] Indique que le label est cliquable */
+        }
+
+        input, select {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 1rem;
+            color: #f1f5f9;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            font-family: 'Cairo', 'Amiri', sans-serif; /* [CORRECTION] Remplacement de monospace par sans-serif */
+        }
+
+        input:focus, select:focus {
+            outline: none;
+            border-color: #8b5cf6;
+            box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.3);
+        }
+
+        input[type="range"] {
+            padding: 0;
+            accent-color: #8b5cf6;
+            /* [ANDROID] Zone de touch plus haute pour le curseur */
+            height: 2.5rem;
+            cursor: pointer;
+            touch-action: pan-x;
+        }
+
+        .value-display {
+            display: inline-block;
+            background: #1e293b;
+            padding: 0.25rem 0.75rem;
+            border-radius: 2rem;
+            font-size: 0.85rem;
+            margin-left: 0.5rem;
+            color: #c084fc;
+        }
+
+        button {
+            width: 100%;
+            padding: 1rem;
+            background: linear-gradient(135deg, #8b5cf6, #6366f1);
+            border: none;
+            border-radius: 1rem;
+            color: white;
+            font-size: 1.1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            margin-top: 1rem;
+            /* [ANDROID] Supprime le délai de 300ms au tap + empêche la sélection
+               de texte au long-press */
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px -5px rgba(139, 92, 246, 0.4);
+        }
+
+        button:active {
+            transform: scale(0.97);
+            opacity: 0.9;
+        }
+
+        .result-card {
+            margin-top: 2rem;
+            padding: 1.5rem;
+            background: rgba(15, 23, 42, 0.8);
+            border-radius: 1.5rem;
+            border-left: 4px solid #8b5cf6;
+            animation: fadeIn 0.5s ease;
+            /* [ANDROID] Délègue l'animation au GPU pour éviter les saccades */
+            will-change: opacity, transform;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .metrics-grid {
+            display: grid;
+            /* [ANDROID] Réduit à 140px pour tenir 2 colonnes sur les petits écrans */
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 1rem;
+            margin: 1rem 0;
+        }
+
+        .metric {
+            background: #0f172a;
+            padding: 1rem;
+            border-radius: 1rem;
+            text-align: center;
+        }
+
+        .metric-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #94a3b8;
+        }
+
+        .metric-value {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #c084fc;
+            margin-top: 0.5rem;
+        }
+
+        .interpretation {
+            margin-top: 1rem;
+            line-height: 1.6;
+            white-space: pre-line;
+            background: rgba(139, 92, 246, 0.1);
+            padding: 1rem;
+            border-radius: 1rem;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 6px;
+            background: #334155;
+            border-radius: 3px;
+            overflow: hidden;
+            margin: 1rem 0;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #8b5cf6, #c084fc);
+            width: 0%;
+            transition: width 0.5s ease;
+            border-radius: 3px;
+        }
+
+        .history-item {
+            background: #0f172a;
+            padding: 0.75rem;
+            border-radius: 0.75rem;
+            margin-bottom: 0.5rem;
+            font-size: 0.85rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+
+        .delete-btn {
+            background: #dc2626;
+            padding: 0.25rem 0.75rem;
+            border-radius: 0.5rem;
+            font-size: 0.75rem;
+            width: auto;
+            margin-top: 0;
+            /* [ANDROID] Zone tactile minimale recommandée : 44px */
+            min-height: 44px;
+            min-width: 44px;
+        }
+
+        .delete-btn:hover {
+            transform: none;
+            background: #b91c1c;
+        }
+
+        h3 {
+            margin: 1rem 0 0.5rem 0;
+            color: #cbd5e1;
+            font-size: 1.1rem;
+        }
+
+        hr {
+            border: none;
+            height: 1px;
+            background: #334155;
+            margin: 1.5rem 0;
+        }
+
+        @media (max-width: 640px) {
+            body {
+                /* [ANDROID] Réduit le padding sur mobile pour maximiser l'espace */
+                padding: 0.75rem;
+            }
+            .container {
+                padding: 1.25rem;
+                border-radius: 1.25rem;
+            }
+            h1 {
+                font-size: 1.5rem;
+            }
+            /* [ANDROID] Bouton principal plus grand pour faciliter le tap */
+            #analyzeBtn {
+                padding: 1.1rem;
+                font-size: 1.15rem;
+            }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>
+        <span>🧠</span> SoulMetrics AI <span>✨</span>
+    </h1>
+    <div class="subtitle">
+        Analyse Abjad · Cercles Mystiques · Phases Lunaires
+    </div>
+
+    <!-- [CORRECTION] Attribut for ajouté sur tous les labels -->
+    <div class="form-group">
+        <label for="nomInput">📝 Nom en arabe</label>
+        <input type="text" id="nomInput" placeholder="مثال : محمد" dir="rtl" autocomplete="off"
+               autocorrect="off" autocapitalize="none" spellcheck="false"
+               inputmode="text">
+    </div>
+
+    <div class="form-group">
+        <label for="jourSlider">🌙 Jour lunaire <span id="jourValue" class="value-display">14</span></label>
+        <input type="range" id="jourSlider" min="1" max="30" value="14" step="1">
+    </div>
+
+    <div class="form-group">
+        <label for="etatSelect">💫 État intérieur</label>
+        <select id="etatSelect">
+            <option value="confusion">Confusion 🌫️</option>
+            <option value="paix">Paix 🕊️</option>
+            <option value="clarté">Clarté 💡</option>
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label for="intentionSelect">🎯 Intention</label>
+        <select id="intentionSelect">
+            <option value="materiel">Matériel 💼</option>
+            <option value="spirituel">Spirituel 🌿</option>
+        </select>
+    </div>
+
+    <button id="analyzeBtn">🔮 Analyser mon chemin</button>
+
+    <!-- Zone des résultats -->
+    <div id="resultContainer" style="display: none;">
+        <div class="result-card">
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <div class="metrics-grid" id="metricsGrid"></div>
+            <div class="interpretation" id="interpretationText"></div>
+        </div>
+    </div>
+
+    <!-- Export & Historique -->
+    <div id="exportSection" style="display: none;">
+        <hr>
+        <button id="exportBtn">📥 Exporter les résultats (TXT)</button>
+        <h3>📜 Historique des analyses</h3>
+        <div id="historyList"></div>
+        <button id="clearHistoryBtn" style="background: #334155; margin-top: 0.5rem;">🗑️ Effacer l'historique</button>
+    </div>
+</div>
+
+<script>
+    // ==================== Dictionnaire Abjad ====================
+    const abjad = {
+        'ا':1,'ب':2,'ج':3,'د':4,'ه':5,'و':6,'ز':7,'ح':8,'ط':9,
+        'ي':10,'ك':20,'ل':30,'م':40,'ن':50,'س':60,'ع':70,'ف':80,
+        'ص':90,'ق':100,'ر':200,'ش':300,'ت':400,'ث':500,'خ':600,
+        'ذ':700,'ض':800,'ظ':900,'غ':1000
+    };
+
+    // [CORRECTION] Renommé de "history" en "analysisHistory" pour éviter
+    // la collision avec window.history (API de navigation du navigateur)
+    let analysisHistory = [];
+
+    // [CORRECTION] Variable pour stocker le dernier résultat analysé
+    // et garantir que l'export correspond toujours à l'affichage
+    let lastResult = null;
+
+    // Normalisation avancée
+    function normaliser(texte) {
+        return texte.replace(/[ىأإآ]/g, function(match) {
+            if (match === 'ى') return 'ي';
+            return 'ا';
+        }).replace(/ة/g, 'ه');
+    }
+
+    // Calcul valeur Abjad
+    function valeurAbjad(nom) {
+        const normalise = normaliser(nom);
+        let total = 0;
+        for (let char of normalise) {
+            if (abjad[char]) {
+                total += abjad[char];
+            }
+        }
+        return total;
+    }
+
+    // Réduction jusqu'à ≤ 28 (avec gestion du 0)
+    function reduction28(n) {
+        if (n === 0) return 0;
+        let val = n;
+        while (val > 28) {
+            val = String(val).split('').reduce((sum, digit) => sum + parseInt(digit, 10), 0);
+        }
+        return val;
+    }
+
+    // Détermination du cercle mystique
+    function cercle(n) {
+        if (n <= 7) return "Sharî'a (Loi)";
+        if (n <= 14) return "Tarîqa (Voie)";
+        if (n <= 21) return "Ma'rifa (Connaissance)";
+        return "Ḥaqîqa (Vérité)";
+    }
+
+    // Phase lunaire améliorée (pleine lune élargie)
+    function phase(jour) {
+        if (jour <= 7) return "Début 🌱";
+        if (jour <= 13) return "Montée 🔼";
+        if (jour === 14 || jour === 15) return "Pleine 🌕";
+        if (jour <= 21) return "Stabilisation ⚖️";
+        return "Décroissance 🌘";
+    }
+
+    // Interprétation contextuelle enrichie
+    function interpretation(cercleVal, phaseVal, etat, intention) {
+        let txt = `📍 ${cercleVal} · ${phaseVal}\n\n`;
+
+        if (cercleVal.includes("Tarîqa")) {
+            txt += "🌀 Tu traverses une zone de transformation intérieure.\n";
+        } else if (cercleVal.includes("Ḥaqîqa")) {
+            txt += "🔮 Tu touches à une vérité profonde. Écoute ton intuition.\n";
+        } else if (cercleVal.includes("Ma'rifa")) {
+            txt += "📖 Un savoir caché s'offre à toi. Sois réceptif.\n";
+        } else {
+            txt += "⚖️ Les fondations se consolident. Patience et discipline.\n";
+        }
+
+        if (phaseVal.includes("Pleine")) {
+            txt += "⚠️ Pleine lune : lucidité maximale, mais aussi émotions amplifiées.\n";
+        } else if (phaseVal.includes("Début")) {
+            txt += "🌱 Nouveau cycle : pose des intentions claires.\n";
+        }
+
+        if (etat === "confusion") {
+            txt += "👉 État de confusion perçu : recentre-toi sur l'essentiel.\n";
+        } else if (etat === "paix") {
+            txt += "✨ Paix intérieure : cette analyse résonne avec ton alignement.\n";
+        } else if (etat === "clarté") {
+            txt += "💡 Clairvoyance active : tu perçois déjà une partie du sens.\n";
+        }
+
+        if (intention === "materiel") {
+            txt += "⚖️ Attention à l'attachement : garde une ancre spirituelle.\n";
+        } else {
+            txt += "🌿 Intention spirituelle : ton chemin s'illumine.\n";
+        }
+
+        txt += "\n✨ Conseil : observe les synchronicités dans les 3 prochains jours.";
+        return txt;
+    }
+
+    // ==================== Gestion de l'historique (localStorage) ====================
+
+    function loadHistory() {
+        const stored = localStorage.getItem("soulmetrics_history");
+        if (stored) {
+            try {
+                analysisHistory = JSON.parse(stored);
+            } catch(e) {
+                analysisHistory = [];
+            }
+        }
+        renderHistory();
+    }
+
+    // [CORRECTION] try/catch ajouté autour de setItem pour gérer
+    // l'exception QuotaExceededError si le stockage est plein
+    function saveHistory() {
+        try {
+            localStorage.setItem("soulmetrics_history", JSON.stringify(analysisHistory.slice(-10)));
+        } catch(e) {
+            console.warn("Stockage localStorage plein, historique non sauvegardé :", e);
+        }
+        renderHistory();
+    }
+
+    function addToHistory(entry) {
+        analysisHistory.unshift(entry);
+        saveHistory();
+    }
+
+    function clearHistory() {
+        analysisHistory = [];
+        saveHistory();
+    }
+
+    function renderHistory() {
+        const historyDiv = document.getElementById("historyList");
+        if (!historyDiv) return;
+        if (analysisHistory.length === 0) {
+            historyDiv.innerHTML = '<div style="color:#64748b; text-align:center; padding:1rem;">Aucune analyse enregistrée</div>';
+            return;
+        }
+        historyDiv.innerHTML = analysisHistory.map((item, idx) => `
+            <div class="history-item">
+                <span><strong>${item.nom}</strong> | ${item.cercle} | ${item.phase}</span>
+                <span>💎 ${item.valeur}</span>
+                <button class="delete-btn" data-idx="${idx}">🗑️</button>
+            </div>
+        `).join('');
+
+        document.querySelectorAll('.delete-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const idx = parseInt(btn.dataset.idx, 10);
+                analysisHistory.splice(idx, 1);
+                saveHistory();
+                renderHistory();
+            });
+        });
+    }
+
+    // ==================== Export TXT ====================
+
+    function exportResult(data) {
+        const content = `SOULMETRICS AI - RAPPORT
+========================
+Nom analysé : ${data.nom}
+Valeur Abjad : ${data.valeur}
+Position réduite (1-28) : ${data.position}
+Cercle mystique : ${data.cercle}
+Phase lunaire : ${data.phase}
+État intérieur : ${data.etat}
+Intention : ${data.intention}
+Date : ${new Date().toLocaleString()}
+
+--- Interprétation ---
+${data.interpretation}
+`;
+        const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        link.href = url;
+        link.download = `soulmetrics_${data.nom}_${Date.now()}.txt`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    }
+
+    // ==================== Analyse principale ====================
+
+    function runAnalysis() {
+        const nomInput = document.getElementById("nomInput");
+        const nom = nomInput.value.trim();
+
+        if (nom === "") {
+            alert("Veuillez entrer un nom en arabe.");
+            return;
+        }
+
+        const jour = parseInt(document.getElementById("jourSlider").value, 10);
+        const etat = document.getElementById("etatSelect").value;
+        const intention = document.getElementById("intentionSelect").value;
+
+        const valeur = valeurAbjad(nom);
+
+        // [CORRECTION] Validation : si valeur = 0, aucun caractère arabe reconnu
+        if (valeur === 0) {
+            alert("Aucun caractère arabe reconnu dans ce nom. Veuillez vérifier la saisie.");
+            return;
+        }
+
+        const position = reduction28(valeur);
+        const cercleVal = cercle(position);
+        const phaseVal = phase(jour);
+        const interpretationText = interpretation(cercleVal, phaseVal, etat, intention);
+
+        // [CORRECTION] Sauvegarde du résultat complet pour l'export
+        lastResult = {
+            nom,
+            valeur,
+            position,
+            cercle: cercleVal,
+            phase: phaseVal,
+            etat,
+            intention,
+            interpretation: interpretationText
+        };
+
+        // Métriques
+        const metricsGrid = document.getElementById("metricsGrid");
+        metricsGrid.innerHTML = `
+            <div class="metric">
+                <div class="metric-label">Valeur Abjad</div>
+                <div class="metric-value">${valeur}</div>
+            </div>
+            <div class="metric">
+                <div class="metric-label">Position (1-28)</div>
+                <div class="metric-value">${position}</div>
+            </div>
+            <div class="metric">
+                <div class="metric-label">Cercle</div>
+                <div class="metric-value">${cercleVal.split(' ')[0]}</div>
+            </div>
+            <div class="metric">
+                <div class="metric-label">Phase</div>
+                <div class="metric-value">${phaseVal}</div>
+            </div>
+        `;
+
+        // [CORRECTION] Barre de progression : minimum visuel à 4% si position > 0
+        // pour éviter une barre invisible sur les petites valeurs
+        const progressPercent = position > 0 ? Math.max(4, (position / 28) * 100) : 0;
+        document.getElementById("progressFill").style.width = `${progressPercent}%`;
+
+        document.getElementById("interpretationText").textContent = interpretationText;
+        document.getElementById("resultContainer").style.display = "block";
+        document.getElementById("exportSection").style.display = "block";
+
+        // [ANDROID] Ferme le clavier virtuel avant de scroller vers les résultats
+        nomInput.blur();
+
+        document.getElementById("resultContainer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+        // [CORRECTION] Troncature augmentée à 400 chars pour un historique plus lisible
+        const historyEntry = {
+            nom: nom.substring(0, 20),
+            valeur,
+            position,
+            cercle: cercleVal,
+            phase: phaseVal,
+            etat,
+            intention,
+            interpretation: interpretationText.substring(0, 400),
+            timestamp: Date.now()
+        };
+        addToHistory(historyEntry);
+    }
+
+    // Mise à jour affichage jour lunaire
+    function updateJourDisplay() {
+        const slider = document.getElementById("jourSlider");
+        const display = document.getElementById("jourValue");
+        if (slider && display) {
+            display.textContent = slider.value;
+        }
+    }
+
+    // ==================== Event listeners ====================
+
+    document.getElementById("analyzeBtn").addEventListener("click", runAnalysis);
+
+    document.getElementById("jourSlider").addEventListener("input", updateJourDisplay);
+
+    // [AMÉLIORATION] Touche Entrée dans le champ nom déclenche l'analyse
+    document.getElementById("nomInput").addEventListener("keydown", function(e) {
+        if (e.key === "Enter") runAnalysis();
+    });
+
+    // [CORRECTION] Export utilise lastResult (résultat affiché) au lieu de
+    // recalculer depuis les inputs actuels (qui pourraient avoir changé)
+    document.getElementById("exportBtn").addEventListener("click", function() {
+        if (!lastResult) {
+            alert("Aucune analyse à exporter. Lancez d'abord une analyse.");
+            return;
+        }
+        exportResult(lastResult);
+    });
+
+    document.getElementById("clearHistoryBtn").addEventListener("click", function() {
+        if (confirm("Effacer tout l'historique ?")) {
+            clearHistory();
+        }
+    });
+
+    // Initialisation
+    updateJourDisplay();
+    loadHistory();
+</script>
+</body>
+</html>
